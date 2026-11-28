@@ -35,19 +35,19 @@
             <StackPanel Margin="0,0,10,0">
                 <TextBlock Text="Tau"/>
                 <TextBox Width="90"
-                         Text="{Binding Tau, UpdateSourceTrigger=PropertyChanged}"/>
+                         Text="{Binding Tau, UpdateSourceTrigger=LostFocus}"/>
             </StackPanel>
 
             <StackPanel Margin="0,0,10,0">
                 <TextBlock Text="Sigma"/>
                 <TextBox Width="90"
-                         Text="{Binding Sigma, UpdateSourceTrigger=PropertyChanged}"/>
+                         Text="{Binding Sigma, UpdateSourceTrigger=LostFocus}"/>
             </StackPanel>
 
             <StackPanel Margin="0,0,10,0">
                 <TextBlock Text="K"/>
                 <TextBox Width="90"
-                         Text="{Binding VelocityFactor, UpdateSourceTrigger=PropertyChanged}"/>
+                         Text="{Binding VelocityFactor, UpdateSourceTrigger=LostFocus}" TextChanged="TextBox_TextChanged"/>
             </StackPanel>
 
             <Button Content="Рассчитать"
@@ -62,20 +62,75 @@
                    Text="{Binding ErrorMessage}"
                    Margin="0,0,0,10"/>
 
-        <DataGrid Grid.Row="2"
-                  ItemsSource="{Binding Elements}"
-                  AutoGenerateColumns="False">
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="№" Binding="{Binding Index}"/>
-                <DataGridTextColumn Header="Freq MHz" Binding="{Binding FrequencyMHz, StringFormat=F2}"/>
-                <DataGridTextColumn Header="Full L mm" Binding="{Binding FullLengthMm, StringFormat=F2}"/>
-                <DataGridTextColumn Header="Arm mm" Binding="{Binding ArmLengthMm, StringFormat=F2}"/>
-                <DataGridTextColumn Header="Width mm" Binding="{Binding WidthMm, StringFormat=F2}"/>
-                <DataGridTextColumn Header="X mm" Binding="{Binding XCenterMm, StringFormat=F2}"/>
-                <DataGridTextColumn Header="Spacing mm" Binding="{Binding SpacingToNextMm, StringFormat=F2}"/>
-                <DataGridCheckBoxColumn Header="Phase Rev" Binding="{Binding IsPhaseReversed}"/>
-            </DataGrid.Columns>
-        </DataGrid>
+        <TabControl Grid.Row="2">
+
+            <TabItem Header="Таблица">
+                <DataGrid ItemsSource="{Binding Elements}"
+                  AutoGenerateColumns="False"
+                  IsReadOnly="True">
+
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="№"
+                                    Binding="{Binding Index}"/>
+
+                        <DataGridTextColumn Header="Freq MHz"
+                                    Binding="{Binding FrequencyMHz, StringFormat=F2}"/>
+
+                        <DataGridTextColumn Header="Full L mm"
+                                    Binding="{Binding FullLengthMm, StringFormat=F2}"/>
+
+                        <DataGridTextColumn Header="Arm mm"
+                                    Binding="{Binding ArmLengthMm, StringFormat=F2}"/>
+
+                        <DataGridTextColumn Header="Width mm"
+                                    Binding="{Binding WidthMm, StringFormat=F2}"/>
+
+                        <DataGridTextColumn Header="X mm"
+                                    Binding="{Binding XCenterMm, StringFormat=F2}"/>
+
+                        <DataGridTextColumn Header="Spacing mm"
+                                    Binding="{Binding SpacingToNextMm, StringFormat=F2}"/>
+
+                        <DataGridCheckBoxColumn Header="Phase Rev"
+                                        Binding="{Binding IsPhaseReversed}"/>
+                    </DataGrid.Columns>
+
+                </DataGrid>
+            </TabItem>
+
+            <TabItem Header="Рендер">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel Orientation="Horizontal" Margin="10">
+                        <TextBlock Text="Длина: "
+                                   FontWeight="Bold"/>
+                        <TextBlock Text="{Binding TotalLengthMm, 
+                                                  StringFormat={}{0:F2}}"
+                                                  Margin="0,0,30,0"/>
+                        <TextBlock Text="Ширина: "
+                                   FontWeight="Bold"/>
+                        <TextBlock Text="{Binding TotalWidthMm,
+                                                  StringFormat={}{0:F2}}"/>
+                    </StackPanel>
+                    <Border Grid.Row="1"
+                            Background="White"
+                            Padding="20">
+
+                        <Viewbox Stretch="Uniform">
+                            <Canvas x:Name="PreviewCanvas"
+                                    Width="1000"
+                                    Height="500"
+                                    Background="White"/>
+                        </Viewbox>
+
+                    </Border>
+                </Grid>
+            </TabItem>
+
+        </TabControl>
 
         <GroupBox Grid.Row="3"
                   Header="Предупреждения"

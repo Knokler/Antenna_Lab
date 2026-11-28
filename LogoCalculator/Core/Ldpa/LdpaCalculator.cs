@@ -1,240 +1,461 @@
-﻿namespace LogoCalculator.Core.Ldpa
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace LogoCalculator.Core.Ldpa
 {
-    
     /// <summary>
-    /// Сервіс расчета классической Ldpa антенны.
+    /// Расчёт геометрии логопериодической дипольной антенны.
     /// </summary>
     public class LdpaCalculator
     {
-        /// <summary>
-        /// Создание елементов
-        /// </summary>
-        /// <param name="input">Входные параметры</param>
-        /// <param name="firstElementLengthMm">Длина первого элемента в мм</param>
-        /// <returns></returns>
-        private static List<LdpaElement> CreateElements(LdpaInputParameters input,double firstElementLengthMm)
+        private const double SpeedOfLightMmPerSec = 299_792_458_000.0;
+
+        public LdpaResult Calculate(LdpaInputParameters input)
         {
-            var elements = new List<LdpaElement>();
+            ValidateInput(input);
+
+            double firstElementLengthMm =
+                CalculateFirstElementLengthMm(input);
+
+            var result = new LdpaResult();
+
+            result.Elements.AddRange(
+                CreateElements(
+                    input,
+                    firstElementLengthMm));
+
+            FillResultSummary(
+                input,
+                result);
+
+            AddWarnings(
+                input,
+                result);
+
+            return result;
+        }
+
+        // ---------------------------------------------------------
+        // VALIDATION
+        // ---------------------------------------------------------
+
+        private static void ValidateInput(LdpaInputParameters input)
+        {
+            if (input == null)
+                throw new ArgumentNullException(nameof(input));
+
+            if (input.MinFrequencyMHz <= 0)
+                throw new ArgumentException(
+                    "Минимальная частота должна быть больше 0.");
+
+            if (input.MaxFrequencyMHz <= 0)
+                throw new ArgumentException(
+                    "Максимальная частота должна быть больше 0.");
+
+            if (input.MaxFrequencyMHz <= input.MinFrequencyMHz)
+                throw new ArgumentException(
+                    "Максимальная частота должна быть больше минимальной.");
+
+            if (input.ElementCount < 2)
+                throw new ArgumentException(
+                    "Количество элементов должно быть не меньше 2.");
+
+            if (input.Tau <= 0 || input.Tau >= 1)
+                throw new ArgumentException(
+                    "Tau должен находиться в диапазоне 0 < Tau < 1.");
+
+            if (input.Sigma <= 0)
+                throw new ArgumentException(
+                    "Sigma должна быть больше 0.");
+
+            if (input.VelocityFactor <= 0 ||
+                input.VelocityFactor > 1)
+            {
+                throw new ArgumentException(
+                    "Коэффициент укорочения должен находиться в диапазоне 0 < K <= 1.");
+            }
+
+            if (input.ElementWidthRatio <= 0)
+                throw new ArgumentException(
+                    "Коэффициент ширины элемента должен быть больше 0.");
+
+            if (input.MinElementWidthMm < 0)
+                throw new ArgumentException(
+                    "Минимальная ширина элемента не может быть отрицательной.");
+
+            if (input.MaxElementWidthMm > 0 &&
+                input.MaxElementWidthMm < input.MinElementWidthMm)
+            {
+                throw new ArgumentException(
+                    "Максимальная ширина элемента не может быть меньше минимальной.");
+            }
+        }
+
+        // ---------------------------------------------------------
+        // FIRST ELEMENT
+        // ---------------------------------------------------------
+
+        private static double CalculateFirstElementLengthMm(
+            LdpaInputParameters input)
+        {
+            double frequencyHz =
+                input.MinFrequencyMHz * 1_000_000.0;
+
+            double wavelengthMm =
+                SpeedOfLightMmPerSec / frequencyHz;
+
+            // Полуволновой диполь с коэффициентом укорочения.
+            return
+                wavelengthMm *
+                0.5 *
+                input.VelocityFactor;
+        }
+
+        // ---------------------------------------------------------
+        // ELEMENTS
+        // ---------------------------------------------------------
+
+        private static List<LdpaElement> CreateElements(
+            LdpaInputParameters input,
+            double firstElementLengthMm)
+        {
+            var elements =
+                new List<LdpaElement>();
 
             double xCenterMm = 0.0;
 
-            for (int i = 0; i < input.ElementCount; i++)
+            for (int index = 0;
+                 index < input.ElementCount;
+                 index++)
             {
-                LdpaElement element = CreateElement(
-                    input,
-                    i,
-                    firstElementLengthMm,
-                    xCenterMm);
+                LdpaElement element =
+                    CreateElement(
+                        input,
+                        firstElementLengthMm,
+                        index,
+                        xCenterMm);
 
                 elements.Add(element);
 
-                xCenterMm += element.SpacingToNextMm;
+                xCenterMm +=
+                    element.SpacingToNextMm;
             }
 
             return elements;
         }
-        /// <summary>
-        /// Создание элемента
-        /// </summary>
-        /// <param name="input"></param>
-        /// <param name="elementIndex">номер элемента</param>
-        /// <param name="firstElementLengthMm">Длинна первого элемента</param>
-        /// <param name="xCenterMm">растояние между центрами элементов</param>
-        /// <returns></returns>
+
         private static LdpaElement CreateElement(
             LdpaInputParameters input,
-            int elementIndex,
             double firstElementLengthMm,
+            int index,
             double xCenterMm)
-                {
-                    double fullLengthMm = firstElementLengthMm * Math.Pow(input.Tau, elementIndex);
-                    double armLengthMm = fullLengthMm / 2.0;
-                    double frequencyMHz = CalculateFrequencyMHz(fullLengthMm, input.VelocityFactor);
-                    double spacingToNextMm = CalculateSpacingToNextMm(input.Sigma, fullLengthMm);
-                    double widthMm = CalculateElementWidthMm(input, fullLengthMm, elementIndex);
+        {
+            double scale =
+                Math.Pow(
+                    input.Tau,
+                    index);
 
-                    return new LdpaElement
-                    {
-                        Index = elementIndex + 1,
-                        FullLengthMm = fullLengthMm,
-                        ArmLengthMm = armLengthMm,
-                        FrequencyMHz = frequencyMHz,
-                        SpacingToNextMm = spacingToNextMm,
-                        XCenterMm = xCenterMm,
-                        IsPhaseReversed = elementIndex % 2 == 1,
-                        WidthMm = widthMm
-                    };
-        }
-        /// <summary>
-        /// Заполнение результата расчетов АНТЕННЫ
-        /// </summary>
-        /// <param name="result"></param>
-        private static void FillResultSummary(LdpaInputParameters input,LdpaResult result)
-        {
-            result.LongestElementLengthMm = result.Elements.Max(element => element.FullLengthMm);
-            result.ShortestElementLengthMm = result.Elements.Min(element => element.FullLengthMm);
-            result.TotalWidthMm = result.LongestElementLengthMm;
-            result.TotalLengthMm = result.Elements[^1].XCenterMm;
-            result.AlphaDeg = CalculateAlphaDeg(input.Tau, input.Sigma);
-            result.ApexAngleDeg = result.AlphaDeg * 2.0;
+            double fullLengthMm =
+                firstElementLengthMm *
+                scale;
 
-        }
-        /// <summary>
-        /// Расчет растояния между элементами
-        /// </summary>
-        /// <param name="sigma"></param>
-        /// <param name="fullLengthMm">Полная длина элемента в мм</param>
-        /// <returns>Растояние между элементами в мм</returns>
-        private static double CalculateSpacingToNextMm(double sigma, double fullLengthMm)
-        {
-            return 2.0 * sigma * fullLengthMm;
-        }
-        /// <summary>
-        /// Расчет частоты
-        /// </summary>
-        /// <param name="fullLengthMm">Полная длина элемента в мм</param>
-        /// <param name="velocityFactor">Коэфицент укорочение длины волны на матерьяле</param>
-        /// <returns>Частота в МГц </returns>
-        private static double CalculateFrequencyMHz(double fullLengthMm, double velocityFactor)
-        {
-            double frequencyHz =
-                SpeedOfLightMmPerSec * velocityFactor / (2.0 * fullLengthMm);
+            double armLengthMm =
+                fullLengthMm / 2.0;
 
-            return frequencyHz / 1_000_000.0;
-        }
-        /// <summary>
-        /// Расчет первого элемента антенны
-        /// </summary>
-        /// <param name="input">Входные параметры</param>
-        /// <returns>Длина элемента в мм</returns>
-        private static double CalculateFirstElementLengthMm(LdpaInputParameters input)
-        {
-            double fMinHz = input.MinFrequencyMHz * 1_000_000.0;
+            double frequencyMHz =
+                CalculateFrequencyMHz(
+                    input.MinFrequencyMHz,
+                    input.Tau,
+                    index);
 
-            return SpeedOfLightMmPerSec * input.VelocityFactor / (2.0 * fMinHz);
+            double spacingToNextMm =
+                index < input.ElementCount - 1
+                    ? CalculateSpacingToNextMm(
+                        fullLengthMm,
+                        input.Sigma)
+                    : 0.0;
+
+            double widthMm =
+                CalculateElementWidthMm(
+                    input,
+                    fullLengthMm,
+                    index);
+
+            return new LdpaElement
+            {
+                Index = index + 1,
+                FrequencyMHz = frequencyMHz,
+                FullLengthMm = fullLengthMm,
+                ArmLengthMm = armLengthMm,
+                WidthMm = widthMm,
+                SpacingToNextMm = spacingToNextMm,
+                XCenterMm = xCenterMm,
+
+                // Criss-Cross:
+                // соседние элементы подключаются с переменой фазы.
+                IsPhaseReversed =
+                    index % 2 != 0
+            };
         }
-        /// <summary>
-        /// Расчет угла раскрыва антенны в градусах на основе параметров tau и sigma.
-        /// </summary>
-        /// <param name="tau"></param>
-        /// <param name="sigma"></param>
-        /// <returns></returns>
-        private static double CalculateAlphaDeg(double tau, double sigma)
+
+        // ---------------------------------------------------------
+        // FREQUENCY
+        // ---------------------------------------------------------
+
+        private static double CalculateFrequencyMHz(
+            double firstFrequencyMHz,
+            double tau,
+            int index)
         {
-            double alphaRad = Math.Atan((1.0 - tau) / (4.0 * sigma));
-            return alphaRad*180.0 / Math.PI; // конвертация в градусы
+            return
+                firstFrequencyMHz /
+                Math.Pow(
+                    tau,
+                    index);
         }
-       /// <summary>
-       /// Расчет длинны элементов
-       /// </summary>
-       /// <param name="input">Объект с параметрами антенны</param>
-       /// <param name="fullLengthMm">Полная длина элемента в мм</param>
-       /// <param name="elementIndex">Номер элемента</param>
-       /// <returns></returns>
+
+        // ---------------------------------------------------------
+        // SPACING
+        // ---------------------------------------------------------
+
+        private static double CalculateSpacingToNextMm(
+            double fullLengthMm,
+            double sigma)
+        {
+            /*
+             * В принятой модели:
+             *
+             * sigma = spacing / (2 * L)
+             *
+             * где L здесь используется как полная длина диполя
+             * в текущей реализации калькулятора.
+             */
+            return
+                2.0 *
+                sigma *
+                fullLengthMm;
+        }
+
+        // ---------------------------------------------------------
+        // ELEMENT WIDTH
+        // ---------------------------------------------------------
+
         private static double CalculateElementWidthMm(
             LdpaInputParameters input,
             double fullLengthMm,
-            int elementIndex
-            )
-        { 
-            double widthMm = input.WidthMode switch
-            {
-                ElementWidthMode.Constant => input.FirstElementWidthMm, 
-
-                ElementWidthMode.ScaledByTau => input.FirstElementWidthMm * Math.Pow(input.Tau, elementIndex),
-
-                ElementWidthMode.ProportionalToLength => fullLengthMm * input.ElementWidthRatio,
-
-                ElementWidthMode.Custom => input.FirstElementWidthMm,
-
-                _ => input.FirstElementWidthMm
-            };
-
-            return Math.Clamp(
-                widthMm,
-                input.MinElementWidthMm,
-                input.MaxElementWidthMm
-                );
-        }
-        /// <summary>
-        /// Скорость света в мм/с
-        /// </summary>
-        private const double SpeedOfLightMmPerSec = 299_792_458_000.0; // скорость света в мм/с
-        
-        /// <summary>
-        /// Блок расчета классической Ldpa антенны на основе входных параметров.
-        /// </summary>
-        /// <param name="input">Входные параметры для расчета Ldpa антенны.</param>
-        /// <returns></returns>
-        public LdpaResult Calculate(LdpaInputParameters input)
-        { 
-            ValidateInput(input);  // проверка входных параметров
-
-           
-            double xCenterMm = 0.0; // TODO: расчет координаты центра элемента по оси X
-            double firstElementLengthMm = CalculateFirstElementLengthMm(input); // посчитать первый элемент
-
-            var result = new LdpaResult //создать список элементов и заполнить его
-            {
-                Elements = CreateElements(input, firstElementLengthMm)
-            };
-
-            FillResultSummary(input,result); // заполнить результат расчетов
-
-            AddWarnings(input, result); //добавить предупреждения
-
-            return result; // вернуть результат
-        }
-        /// <summary>
-        /// Метод проверки коректностии ввода параметров
-        /// Вызывает исключение при не правильном вводе параметров
-        /// </summary>
-        /// <param name="input"></param>
-        /// <exception cref="ArgumentException"></exception>
-        private static void ValidateInput(LdpaInputParameters input)
-        { 
-            if (input.MinFrequencyMHz <=0)
-                throw new ArgumentException("Минимальная частота должна быть больше нуля.");
-            
-            if (input.MaxFrequencyMHz <= input.MinFrequencyMHz)
-                throw new ArgumentException("Максимальная частота не должна быть меньще митнимальной");
-
-            if (input.ElementCount < 2)
-                throw new ArgumentException("Количество элементов должнобыть не меньше 2");
-
-            if (input.Sigma <= 0)
-                throw new ArgumentException("Sigma должен быть больше 0");
-
-            if (input.MinElementWidthMm <= 0)
-                throw new ArgumentException("Минимальный размер элемента должен быть больше 0");
-            
-            if(input.Tau <=0 || input.Tau >= 1)
-                throw new ArgumentException("Tau должен быть в диапозоне от 0 < Tau < 1 "); // проверка диапозона тау
-            
-            if (input.VelocityFactor <= 0 || input.VelocityFactor > 1)
-                throw new ArgumentException("Коэффициент укорочения должен быть в диапазоне 0 < K <= 1.");
-        }
-
-        private static void AddWarnings(LdpaInputParameters input, LdpaResult result) 
+            int index)
         {
-            double highestCalculatedFrequency = result.Elements.Max(e => e.FrequencyMHz);
+            double widthMm;
 
-            if (highestCalculatedFrequency < input.MaxFrequencyMHz)
+            /*
+             * Не ссылаемся здесь на конкретное имя enum-типа,
+             * чтобы сохранить совместимость с существующим WidthMode.
+             */
+            string widthMode =
+                input.WidthMode.ToString();
+
+            switch (widthMode)
             {
-                result.Warnings.Add("Количество элементов не достаточно для перекрытия верхней частоты диапозона.");
+                case "Constant":
+
+                    /*
+                     * Для постоянной ширины используем заданный
+                     * конструктивный максимум как фиксированную ширину.
+                     */
+                    widthMm =
+                        input.MaxElementWidthMm > 0
+                            ? input.MaxElementWidthMm
+                            : fullLengthMm *
+                              input.ElementWidthRatio;
+
+                    break;
+
+                case "ScaledByTau":
+
+                    /*
+                     * Начальная ширина пропорциональна первому элементу,
+                     * дальше масштабируется тем же Tau.
+                     */
+                    double firstWidthMm =
+                        (fullLengthMm /
+                         Math.Pow(input.Tau, index)) *
+                        input.ElementWidthRatio;
+
+                    widthMm =
+                        firstWidthMm *
+                        Math.Pow(
+                            input.Tau,
+                            index);
+
+                    break;
+
+                case "Custom":
+
+                    // Пока custom работает как proportional.
+                    widthMm =
+                        fullLengthMm *
+                        input.ElementWidthRatio;
+
+                    break;
+
+                case "Proportional":
+                default:
+
+                    widthMm =
+                        fullLengthMm *
+                        input.ElementWidthRatio;
+
+                    break;
             }
 
-            if (result.ShortestElementLengthMm < input.MinElementWidthMm * 5)
+            /*
+             * ВАЖНАЯ ПОСЛЕДНЯЯ ПРАВКА.
+             *
+             * Раньше здесь было:
+             *
+             * return Math.Clamp(
+             *     widthMm,
+             *     input.MinElementWidthMm,
+             *     input.MaxElementWidthMm);
+             *
+             * Это ломало геометрическое подобие:
+             * после достижения 2 мм все следующие диполи
+             * становились одинаковой ширины.
+             *
+             * Теперь возвращаем настоящую расчётную ширину.
+             * Технологические ограничения проверяются
+             * только через Warnings.
+             */
+
+            return widthMm;
+        }
+
+        // ---------------------------------------------------------
+        // RESULT SUMMARY
+        // ---------------------------------------------------------
+
+        private static void FillResultSummary(
+            LdpaInputParameters input,
+            LdpaResult result)
+        {
+            if (result.Elements.Count == 0)
+                return;
+
+            result.LongestElementLengthMm =
+                result.Elements.Max(
+                    element =>
+                        element.FullLengthMm);
+
+            result.ShortestElementLengthMm =
+                result.Elements.Min(
+                    element =>
+                        element.FullLengthMm);
+
+            result.TotalWidthMm =
+                result.LongestElementLengthMm;
+
+            /*
+             * Пока сохраняем существующую логику:
+             * длина определяется координатой центра
+             * последнего элемента.
+             *
+             * Позже отдельно поправим вычисление
+             * полного габарита по крайним точкам.
+             */
+            result.TotalLengthMm =
+                result.Elements.Last().XCenterMm;
+
+            result.AlphaDeg =
+                CalculateAlphaDeg(
+                    input.Tau,
+                    input.Sigma);
+
+            result.ApexAngleDeg =
+                result.AlphaDeg * 2.0;
+        }
+
+        // ---------------------------------------------------------
+        // ANGLE
+        // ---------------------------------------------------------
+
+        private static double CalculateAlphaDeg(
+            double tau,
+            double sigma)
+        {
+            /*
+             * tan(alpha) =
+             * (1 - tau) / (4 * sigma)
+             */
+
+            double alphaRad =
+                Math.Atan(
+                    (1.0 - tau) /
+                    (4.0 * sigma));
+
+            return
+                alphaRad *
+                180.0 /
+                Math.PI;
+        }
+
+        // ---------------------------------------------------------
+        // WARNINGS
+        // ---------------------------------------------------------
+
+        private static void AddWarnings(
+            LdpaInputParameters input,
+            LdpaResult result)
+        {
+            if (result.Elements.Count == 0)
+                return;
+
+            double highestFrequencyMHz =
+                result.Elements.Max(
+                    element =>
+                        element.FrequencyMHz);
+
+            if (highestFrequencyMHz <
+                input.MaxFrequencyMHz)
             {
-                result.Warnings.Add("Самый короткий элемент слишком мал относительно минимальной технологической длинны.");
+                result.Warnings.Add(
+                    $"Расчётная верхняя частота " +
+                    $"{highestFrequencyMHz:F2} МГц " +
+                    $"не достигает заданных " +
+                    $"{input.MaxFrequencyMHz:F2} МГц.");
             }
 
-            if (result.ApexAngleDeg > 60.0)
+            foreach (LdpaElement element
+                     in result.Elements)
             {
-                result.Warnings.Add("Геометричный угол раскрыва слишком большой. Возможны ухудшения направлености и согласования.");
+                /*
+                 * Теперь технологический минимум
+                 * НЕ МЕНЯЕТ геометрию.
+                 */
+                if (input.MinElementWidthMm > 0 &&
+                    element.WidthMm <
+                    input.MinElementWidthMm)
+                {
+                    result.Warnings.Add(
+                        $"Элемент №{element.Index}: " +
+                        $"расчётная ширина " +
+                        $"{element.WidthMm:F2} мм меньше " +
+                        $"технологического минимума " +
+                        $"{input.MinElementWidthMm:F2} мм.");
+                }
+
+                if (input.MaxElementWidthMm > 0 &&
+                    element.WidthMm >
+                    input.MaxElementWidthMm)
+                {
+                    result.Warnings.Add(
+                        $"Элемент №{element.Index}: " +
+                        $"расчётная ширина " +
+                        $"{element.WidthMm:F2} мм больше " +
+                        $"заданного максимума " +
+                        $"{input.MaxElementWidthMm:F2} мм.");
+                }
             }
         }
-        
-
     }
 }
